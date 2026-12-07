@@ -1,0 +1,19 @@
+# Run the tests and a full build on every push and pull request.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Solitaire.dmg
+          path: build/Solitaire.dmg
+          retention-days: 14
