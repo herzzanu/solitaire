@@ -11,11 +11,15 @@
 	<key>CFBundleDisplayName</key><string>Solitaire</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>1.0.0</string>
-	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleVersion</key><string>1.0.0</string>
 	<key>LSMinimumSystemVersion</key><string>10.13</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.card-games</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>SUFeedURL</key><string>https://github.com/herzzanu/solitaire/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key><string>7eyTH3+IVp3/O3vDP0BYj/ALnKVqn2vaIO5RgLq7jcw=</string>
+	<key>SUEnableAutomaticChecks</key><true/>
+	<key>SUAutomaticallyUpdate</key><true/>
 	<key>NSHumanReadableCopyright</key><string>© 2026 herzzanu. MIT License.</string>
 </dict>
 </plist>

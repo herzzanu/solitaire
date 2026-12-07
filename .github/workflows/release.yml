@@ -1,4 +1,5 @@
 # Push a tag like v1.0.0 to build Solitaire.dmg and publish it as a GitHub release.
+# Also publishes appcast.xml, the feed installed apps check to update themselves (Sparkle).
 name: Release
 
 on:
@@ -12,15 +13,26 @@ jobs:
   release:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Build
         run: VERSION="${GITHUB_REF_NAME#v}" ./build.sh
+
+      - name: Sign update feed
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          mkdir -p build/feed
+          cp build/Solitaire.dmg build/feed/
+          echo "$SPARKLE_PRIVATE_KEY" | .sparkle/*/bin/generate_appcast --ed-key-file - \
+            --download-url-prefix "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/" \
+            build/feed
+          cat build/feed/appcast.xml
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/Solitaire.dmg \
+          gh release create "$GITHUB_REF_NAME" build/Solitaire.dmg build/feed/appcast.xml \
             --title "Solitaire ${GITHUB_REF_NAME#v}" \
             --notes-file .github/release-notes.md

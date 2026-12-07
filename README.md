@@ -7,6 +7,7 @@ A simple, classic Klondike solitaire for the Mac. Open it and play — no accoun
 - Draw One / Draw Three, Standard / Vegas / no scoring, timer
 - Drag and drop, double-click to send a card up, right-click to play everything possible
 - Undo, hints (H), auto-finish, game saved automatically
+- Updates itself silently (checks daily, installs on quit)
 
 ## Install
 
@@ -33,8 +34,10 @@ This runs the tests, then produces `build/Solitaire.app` and `build/Solitaire.dm
 Push a version tag; GitHub Actions builds the DMG and publishes the release:
 
 ```sh
-git tag v1.0.0 && git push origin v1.0.0
+git tag v1.1.0 && git push origin v1.1.0
 ```
+
+Installed apps (1.1.0+) update themselves via [Sparkle](https://sparkle-project.org) 2.9.x (last version supporting macOS 10.13): the release also publishes `appcast.xml`, signed with the EdDSA key in the `SPARKLE_PRIVATE_KEY` repo secret (backup: the maintainer's login keychain, account `io.github.herzzanu.solitaire`). Short download link: https://dub.sh/solitaire
 
 ## Layout
 
