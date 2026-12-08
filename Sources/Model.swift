@@ -36,6 +36,7 @@ struct SavedGame: Codable {
     var settings: Settings
     var board: Board
     var undo: [Board]
+    var undoTimes: [Int]?          // elapsed at each undo snapshot (time penalties survive undo)
     var elapsed: Int
     var started: Bool
     var won: Bool
@@ -45,6 +46,7 @@ final class Game {
     private(set) var board = Board()
     private(set) var settings: Settings
     private(set) var undoStack: [Board] = []
+    private var undoTimes: [Int] = []   // elapsed when each undo snapshot was taken
     private(set) var elapsed = 0
     private(set) var started = false
     private(set) var won = false
@@ -62,12 +64,15 @@ final class Game {
         board = saved.board
         undoStack = Array(saved.undo.suffix(Game.maxUndo))
         elapsed = max(0, saved.elapsed)
+        let times = saved.undoTimes ?? []
+        undoTimes = times.count == saved.undo.count
+            ? Array(times.suffix(Game.maxUndo)) : Array(repeating: elapsed, count: undoStack.count)
         started = saved.started
         won = saved.won
     }
 
     var saved: SavedGame {
-        SavedGame(settings: settings, board: board, undo: Array(undoStack.suffix(50)),
+        SavedGame(settings: settings, board: board, undo: undoStack, undoTimes: undoTimes,
                   elapsed: elapsed, started: started, won: won)
     }
 
@@ -96,6 +101,7 @@ final class Game {
         b.score = settings.scoring == .vegas ? -52 : 0
         board = b
         undoStack = []
+        undoTimes = []
         elapsed = 0
         started = false
         won = false
@@ -110,6 +116,7 @@ final class Game {
     func load(board b: Board) {
         board = b
         undoStack = []
+        undoTimes = []
         won = false
     }
 
@@ -250,15 +257,35 @@ final class Game {
             }
         }
 
-        // 5. Draw from the deck, if any card still to come could be played somewhere.
-        if !board.stock.isEmpty || canRecycle {
-            let upcoming = board.stock + board.waste
-            let playable = upcoming.contains { card in
-                foundationTarget(for: card) != nil || tabs.contains { canPlace(card, count: 1, on: $0) }
-            }
-            if playable { return .draw }
+        // 5. Draw from the deck, if a card that drawing will bring to the top could be played somewhere.
+        let playable = cardsReachedByDrawing().contains { card in
+            foundationTarget(for: card) != nil || tabs.contains { canPlace(card, count: 1, on: $0) }
         }
-        return .none
+        return playable ? .draw : .none
+    }
+
+    /// Cards that will show on top of the waste by drawing alone (recycling as the rules allow).
+    /// In Draw Three only every third card comes up, so the rest can't be reached this way.
+    func cardsReachedByDrawing() -> [Int] {
+        let n = settings.drawThree ? 3 : 1
+        var stock = board.stock, waste = board.waste, recycles = board.recycles
+        var reached: [Int] = []
+        var recycled = false
+        while true {
+            if stock.isEmpty {
+                // After one recycle the order repeats, so a single extra pass covers every reachable card.
+                guard !waste.isEmpty, !recycled else { break }
+                if let limit = recycleLimit, recycles >= limit { break }
+                stock = waste.reversed()
+                waste = []
+                recycles += 1
+                recycled = true
+                continue
+            }
+            for _ in 0..<min(n, stock.count) { waste.append(stock.removeLast()) }
+            reached.append(waste.last!)
+        }
+        return reached
     }
 
     var canAutoFinish: Bool {
@@ -270,8 +297,15 @@ final class Game {
 
     private func pushUndo() {
         undoStack.append(board)
-        if undoStack.count > Game.maxUndo { undoStack.removeFirst(undoStack.count - Game.maxUndo) }
+        undoTimes.append(elapsed)
+        if undoStack.count > Game.maxUndo {
+            undoStack.removeFirst(undoStack.count - Game.maxUndo)
+            undoTimes.removeFirst(undoTimes.count - Game.maxUndo)
+        }
     }
+
+    /// Time penalties for whole 10 s periods between two elapsed times.
+    private static func timePenalty(from t0: Int, to t1: Int) -> Int { (t1 / 10 - t0 / 10) * 2 }
 
     private func standard(_ n: Int) {
         if settings.scoring == .standard { board.score = max(0, board.score + n) }
@@ -340,7 +374,10 @@ final class Game {
     @discardableResult
     func undo() -> Bool {
         guard canUndo, let b = undoStack.popLast() else { return false }
+        let t = undoTimes.popLast() ?? elapsed
         board = b
+        // Undo takes back the move, not the time penalties charged since.
+        standard(-Game.timePenalty(from: t, to: elapsed))
         return true
     }
 
@@ -348,7 +385,7 @@ final class Game {
     func tick() {
         guard started, !won else { return }
         elapsed += 1
-        if elapsed % 10 == 0 { standard(-2) }
+        standard(-Game.timePenalty(from: elapsed - 1, to: elapsed))
     }
 
     private func checkWin() {

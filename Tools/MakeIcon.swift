@@ -1,7 +1,7 @@
 import Cocoa
 
 // Renders the app icon (1024 px PNG) using the game's own card art.
-// Usage: makeicon out.png [preview.png]
+// Usage: makeicon out.png [preview.png [cardsDir]]
 let out = CommandLine.arguments[1]
 if CommandLine.arguments.count > 3 { CardArt.imageDirectory = URL(fileURLWithPath: CommandLine.arguments[3]) }
 

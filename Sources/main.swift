@@ -70,8 +70,9 @@ final class GamePanel: NSView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// Show centered in `area` (superview coordinates), fading in.
+    /// Return presses the button at `defaultIndex` (default: last); Escape presses the first, if that's another one.
     func show(_ kind: Kind, title: String, info: String, buttons specs: [(String, Selector)],
-              target: AnyObject, in area: NSRect) {
+              defaultIndex: Int? = nil, target: AnyObject, in area: NSRect) {
         self.kind = kind
         self.title.stringValue = title
         self.info.stringValue = info
@@ -83,8 +84,9 @@ final class GamePanel: NSView {
             b.sizeToFit()
             b.frame.size.width = max(b.frame.width + 12, 90)
         }
-        buttons.last?.keyEquivalent = "\r"
-        if buttons.count > 1 { buttons.first?.keyEquivalent = "\u{1b}" }
+        let def = defaultIndex ?? buttons.count - 1
+        if buttons.indices.contains(def) { buttons[def].keyEquivalent = "\r" }
+        if buttons.count > 1, def != 0 { buttons[0].keyEquivalent = "\u{1b}" }
         let row = buttons.reduce(-gap) { $0 + $1.frame.width + gap }
         let textW = max(self.title.attributedStringValue.size().width, self.info.attributedStringValue.size().width)
         let w = (max(240, row + 40, textW + 48)).rounded()
@@ -174,6 +176,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         updateStatus()
         save()
 
+        // Time asleep doesn't count.
+        let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
+        ws.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
         let t = Timer(timeInterval: 1, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
         RunLoop.main.add(t, forMode: .common)
         timer = t
@@ -190,14 +196,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private var lastTick = Date()
     private var pendingSeconds: TimeInterval = 0
+    private var asleep = false
+
+    @objc func willSleep(_ n: Notification) { asleep = true }
+    @objc func didWake(_ n: Notification) { asleep = false; lastTick = Date() }
 
     /// Count real elapsed time (the timer itself can fire late, e.g. under App Nap).
-    /// Gaps longer than a few seconds (sleep) are not counted.
+    /// Sleep is excluded via the sleep/wake notifications; very long gaps are capped as a fallback.
     @objc func tick() {
         let now = Date()
         let delta = now.timeIntervalSince(lastTick)
         lastTick = now
-        pendingSeconds += delta > 5 ? 1 : delta
+        guard !asleep else { return }
+        pendingSeconds += min(delta, 300)
         let before = game.elapsed
         while pendingSeconds >= 1 {
             pendingSeconds -= 1
@@ -225,10 +236,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let s = game.board.score
         switch game.settings.scoring {
         case .standard: status.label.stringValue = "Score: \(s)        \(time)"
-        case .vegas: status.label.stringValue = "Score: \(s < 0 ? "-" : "")$\(abs(s))        \(time)"
+        case .vegas: status.label.stringValue = "Score: \(dollars(s))        \(time)"
         case .none: status.label.stringValue = time
         }
     }
+
+    func dollars(_ s: Int) -> String { "\(s < 0 ? "-" : "")$\(abs(s))" }
 
     func updateMenus() {
         drawOneItem.state = game.settings.drawThree ? .off : .on
@@ -267,7 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if game.canUndo { buttons.append(("Undo", #selector(undoMove(_:)))) }
         buttons.append(("New Game", #selector(newGame(_:))))
         panel.show(.stuck, title: "No more moves", info: "There are no more useful moves in this game.",
-                   buttons: buttons, target: self, in: board.frame)
+                   buttons: buttons, defaultIndex: 0, target: self, in: board.frame)
     }
 
     @objc func dismissPanel(_ sender: Any?) { panel.hide() }
@@ -304,7 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func showWin() {
         var info = "Time \(clock(game.elapsed))"
         if game.settings.scoring == .standard { info = "Score \(game.board.score)  ·  " + info }
-        if game.settings.scoring == .vegas { info = "Score $\(game.board.score)  ·  " + info }
+        if game.settings.scoring == .vegas { info = "Score \(dollars(game.board.score))  ·  " + info }
         panel.show(.win, title: "You won!", info: info,
                    buttons: [("Play Again", #selector(newGame(_:)))], target: self, in: board.frame)
     }

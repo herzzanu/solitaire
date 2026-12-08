@@ -15,11 +15,14 @@ SPARKLE=".sparkle/$SPARKLE_VERSION"
 
 if [ ! -d "$SPARKLE/Sparkle.framework" ]; then
   echo "==> Sparkle $SPARKLE_VERSION"
-  mkdir -p "$SPARKLE"
+  # Unpack into a temp dir and move into place only when complete, so an interrupted run can't leave a broken cache.
+  rm -rf "$SPARKLE" "$SPARKLE.partial"
+  mkdir -p "$SPARKLE.partial"
   curl -fsSL -o "$SPARKLE.tar.xz" "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz"
   echo "$SPARKLE_SHA256  $SPARKLE.tar.xz" | shasum -a 256 -c - >/dev/null
-  tar -xf "$SPARKLE.tar.xz" -C "$SPARKLE"
+  tar -xf "$SPARKLE.tar.xz" -C "$SPARKLE.partial"
   rm "$SPARKLE.tar.xz"
+  mv "$SPARKLE.partial" "$SPARKLE"
 fi
 
 rm -rf build

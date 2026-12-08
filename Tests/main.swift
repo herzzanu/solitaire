@@ -270,5 +270,59 @@ do {
     }
 }
 
+// Hint: Draw Three only counts cards that drawing brings to the top
+do {
+    // 5♠ (up) on 9♦ (down); only 4♥ would fit, everything else in the deck is useless.
+    var b = Board()
+    b.tableau[0] = [id(9, 2), id(5, 0)]; b.faceUp[id(5, 0)] = true
+    b.foundations = [[], [], [], []]
+    let useless = (0..<52).filter { ![id(9, 2), id(5, 0), id(4, 1)].contains($0) && (7...12).contains(Cards.rank($0)) }
+    let rest = (0..<52).filter { ![id(9, 2), id(5, 0), id(4, 1)].contains($0) && !useless.contains($0) }
+    // park the low cards and Kings face-down in column 1 (Kings could fill the empty columns)
+    b.tableau[1] = rest
+    let three = Array(useless.prefix(5))   // stock top is last
+    // 4♥ second from the top of a 3-card group: never reaches the waste top
+    b.stock = Array(useless.dropFirst(5)) + [three[0], id(4, 1), three[1]]
+    b.tableau[2] = Array(three.dropFirst(2))
+    let g = Game(settings: Settings(drawThree: true, scoring: .vegas))  // vegas draw3: 2 recycles
+    g.load(board: b)
+    check(Game.isValid(g.board), "d3 board valid")
+    check(!g.cardsReachedByDrawing().contains(id(4, 1)), "d3: buried 4♥ unreachable")
+    check(g.hint() == .none, "d3: stuck, got \(g.hint())")
+    let g1 = Game(settings: Settings(drawThree: false, scoring: .standard))
+    g1.load(board: b)
+    check(g1.hint() == .draw, "d1: 4♥ reachable")
+    // vegas draw one: waste cards can't come back
+    var bw = b
+    bw.waste = bw.stock; bw.stock = []
+    for c in bw.waste { bw.faceUp[c] = true }
+    bw.waste.removeAll { $0 == id(4, 1) }; bw.waste.insert(id(4, 1), at: 0)
+    let gv = Game(settings: Settings(drawThree: false, scoring: .vegas))
+    gv.load(board: bw)
+    check(gv.hint() == .none, "vegas d1: no recycle, got \(gv.hint())")
+}
+
+// Undo keeps time penalties
+do {
+    let g = Game(settings: Settings(drawThree: false, scoring: .standard))
+    var rng = SeededRNG(state: 5)
+    g.newGame(using: &rng)
+    var b = g.board; b.score = 100
+    g.load(board: b)
+    g.clickStock()
+    for _ in 0..<60 { g.tick() }
+    check(g.board.score == 88, "penalty -12, got \(g.board.score)")
+    g.undo()
+    check(g.board.score == 88, "undo keeps penalty, got \(g.board.score)")
+    // survives save/load, full undo depth saved
+    for _ in 0..<120 { g.clickStock() }
+    let g2 = Game(saved: try! JSONDecoder().decode(SavedGame.self, from: JSONEncoder().encode(g.saved)))!
+    check(g2.undoStack.count == g.undoStack.count && g.undoStack.count > 50, "undo depth saved")
+    for _ in 0..<20 { g2.tick() }
+    let before = g2.board.score
+    g2.undo()
+    check(g2.board.score == before, "undo after reload keeps penalty")
+}
+
 print(failures == 0 ? "ALL TESTS PASSED" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)
