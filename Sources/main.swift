@@ -33,10 +33,89 @@ final class StatusBar: NSView {
     }
 }
 
+/// In-game message panel (win, no more moves) floating over the board.
+/// The last (rightmost) button is the default (Return); with several, the first is Cancel (Esc).
+final class GamePanel: NSView {
+    enum Kind { case win, stuck }
+    private(set) var kind: Kind?
+    private let title = NSTextField(labelWithString: "")
+    private let info = NSTextField(labelWithString: "")
+    private var buttons: [NSButton] = []
+
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: 240, height: 128))
+        isHidden = true
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(calibratedWhite: 0.1, alpha: 0.9).cgColor
+        layer?.cornerRadius = 14
+        let sh = NSShadow()
+        sh.shadowColor = NSColor(calibratedWhite: 0, alpha: 0.45)
+        sh.shadowBlurRadius = 16
+        sh.shadowOffset = NSSize(width: 0, height: -4)
+        shadow = sh
+        if #available(macOS 10.14, *) { appearance = NSAppearance(named: .darkAqua) }
+        autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+
+        title.font = NSFont.boldSystemFont(ofSize: 22)
+        title.textColor = .white
+        info.font = NSFont.systemFont(ofSize: 13)
+        info.textColor = NSColor(calibratedWhite: 1, alpha: 0.8)
+        for l in [title, info] {
+            l.alignment = .center
+            l.autoresizingMask = [.width]
+            addSubview(l)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// Show centered in `area` (superview coordinates), fading in.
+    func show(_ kind: Kind, title: String, info: String, buttons specs: [(String, Selector)],
+              target: AnyObject, in area: NSRect) {
+        self.kind = kind
+        self.title.stringValue = title
+        self.info.stringValue = info
+        buttons.forEach { $0.removeFromSuperview() }
+        buttons = specs.map { NSButton(title: $0.0, target: target, action: $0.1) }
+        let gap: CGFloat = 10
+        for b in buttons {
+            b.bezelStyle = .rounded
+            b.sizeToFit()
+            b.frame.size.width = max(b.frame.width + 12, 90)
+        }
+        buttons.last?.keyEquivalent = "\r"
+        if buttons.count > 1 { buttons.first?.keyEquivalent = "\u{1b}" }
+        let row = buttons.reduce(-gap) { $0 + $1.frame.width + gap }
+        let textW = max(self.title.attributedStringValue.size().width, self.info.attributedStringValue.size().width)
+        let w = (max(240, row + 40, textW + 48)).rounded()
+        frame = NSRect(x: (area.midX - w / 2).rounded(), y: (area.midY - 64).rounded(), width: w, height: 128)
+        self.title.frame = NSRect(x: 0, y: 86, width: w, height: 28)
+        self.info.frame = NSRect(x: 0, y: 62, width: w, height: 18)
+        var x = ((w - row) / 2).rounded()
+        for b in buttons {
+            b.setFrameOrigin(NSPoint(x: x, y: 16))
+            addSubview(b)
+            x += b.frame.width + gap
+        }
+        alphaValue = 0
+        isHidden = false
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.3
+            animator().alphaValue = 1
+        }, completionHandler: nil)
+    }
+
+    func hide() {
+        kind = nil
+        isHidden = true
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var window: NSWindow!
     var board: BoardView!
     var status: StatusBar!
+    let panel = GamePanel()
     var game: Game!
     var timer: Timer?
 
@@ -79,6 +158,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         status.autoresizingMask = [.width]
         root.addSubview(board)
         root.addSubview(status)
+        root.wantsLayer = true
+        root.addSubview(panel)
         window.contentView = root
 
         board.onChange = { [weak self] in self?.gameChanged() }
@@ -129,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func gameChanged() {
+        if panel.kind == .stuck { panel.hide() }
         updateStatus()
         save()
     }
@@ -158,6 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func newGame(_ sender: Any?) {
         window.attachedSheet.map { window.endSheet($0) }
+        panel.hide()
         game.newGame()
         board.showNewDeal()
         updateStatus()
@@ -176,25 +259,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard !board.busy, !game.won, window.attachedSheet == nil else { return }
         let hint = game.hint()
         guard hint == .none else {
+            panel.hide()
             board.showHint(hint)
             return
         }
-        let alert = NSAlert()
-        alert.messageText = "No more moves"
-        alert.informativeText = "There are no more useful moves in this game."
-        alert.addButton(withTitle: "Keep Playing")
-        let canUndo = game.canUndo
-        if canUndo { alert.addButton(withTitle: "Undo") }
-        alert.addButton(withTitle: "New Game")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard let self = self else { return }
-            if canUndo && response == .alertSecondButtonReturn {
-                self.board.undo()
-            } else if response == (canUndo ? .alertThirdButtonReturn : .alertSecondButtonReturn) {
-                self.newGame(nil)
-            }
-        }
+        var buttons: [(String, Selector)] = [("Keep Playing", #selector(dismissPanel(_:)))]
+        if game.canUndo { buttons.append(("Undo", #selector(undoMove(_:)))) }
+        buttons.append(("New Game", #selector(newGame(_:))))
+        panel.show(.stuck, title: "No more moves", info: "There are no more useful moves in this game.",
+                   buttons: buttons, target: self, in: board.frame)
     }
+
+    @objc func dismissPanel(_ sender: Any?) { panel.hide() }
 
     @objc func setDrawOne(_ sender: Any?) { change { $0.drawThree = false } }
     @objc func setDrawThree(_ sender: Any?) { change { $0.drawThree = true } }
@@ -217,6 +293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
+        panel.hide()
         game.apply(settings: s)
         board.showNewDeal()
         updateMenus()
@@ -225,18 +302,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func showWin() {
-        guard window.attachedSheet == nil else { return }
-        let alert = NSAlert()
-        alert.messageText = "Congratulations — you won!"
-        var info = "Time: \(clock(game.elapsed))"
-        if game.settings.scoring == .standard { info = "Score: \(game.board.score)\n" + info }
-        if game.settings.scoring == .vegas { info = "Score: $\(game.board.score)\n" + info }
-        alert.informativeText = info
-        alert.addButton(withTitle: "Play Again")
-        alert.addButton(withTitle: "Close")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            if response == .alertFirstButtonReturn { self?.newGame(nil) }
-        }
+        var info = "Time \(clock(game.elapsed))"
+        if game.settings.scoring == .standard { info = "Score \(game.board.score)  ·  " + info }
+        if game.settings.scoring == .vegas { info = "Score $\(game.board.score)  ·  " + info }
+        panel.show(.win, title: "You won!", info: info,
+                   buttons: [("Play Again", #selector(newGame(_:)))], target: self, in: board.frame)
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
