@@ -1,15 +1,14 @@
 #!/bin/bash
-# Builds build/Solitaire.app (universal: Intel + Apple Silicon, macOS 10.13+) and build/Solitaire.dmg.
+# Builds build/Solitaire.app (universal: Intel + Apple Silicon, macOS 10.15+) and build/Solitaire.dmg.
 # Optional: VERSION=1.2.3 ./build.sh  sets the app version (used by the release workflow).
 set -euo pipefail
 cd "$(dirname "$0")"
 
 NAME=Solitaire
-MIN=10.13
+MIN=10.15
 APP="build/$NAME.app"
 TMP=build/tmp
-TOOLCHAIN="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain"
-# Sparkle (auto-update). Pinned to 2.9.x: the last line supporting macOS 10.13 (2.10+ needs 12).
+# Sparkle (auto-update). Pinned to 2.9.x: the last line supporting macOS < 12 (2.10+ needs 12).
 SPARKLE_VERSION=2.9.6
 SPARKLE_SHA256=52bf9e88cdd972fc0c81501377a880e90d47031bd8ca5462488f843e2609e192
 SPARKLE=".sparkle/$SPARKLE_VERSION"
@@ -59,15 +58,7 @@ if [ -n "${VERSION:-}" ]; then
 fi
 cp -R Resources/cards "$APP/Contents/Resources/cards"
 cp Resources/CARDS-LICENSE.txt "$APP/Contents/Resources/"
-# Swift runtime for macOS < 10.14.4 (newer systems use the built-in one via /usr/lib/swift).
-xcrun swift-stdlib-tool --copy --platform macosx \
-  --source-libraries "$TOOLCHAIN/usr/lib/swift-5.0/macosx" \
-  --scan-executable "$APP/Contents/MacOS/$NAME" \
-  --destination "$APP/Contents/Frameworks"
-if ! lipo -archs "$APP/Contents/Frameworks/libswiftCore.dylib" 2>/dev/null | grep -q x86_64; then
-  echo "error: Swift back-deploy runtime missing; the app would not launch on macOS < 10.14.4" >&2
-  exit 1
-fi
+# No bundled Swift runtime: macOS 10.14.4+ ships it in /usr/lib/swift.
 ditto "$SPARKLE/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 # XPC services are only needed by sandboxed apps.
 rm -rf "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" \

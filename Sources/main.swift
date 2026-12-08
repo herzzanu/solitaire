@@ -53,7 +53,7 @@ final class GamePanel: NSView {
         sh.shadowBlurRadius = 16
         sh.shadowOffset = NSSize(width: 0, height: -4)
         shadow = sh
-        if #available(macOS 10.14, *) { appearance = NSAppearance(named: .darkAqua) }
+        appearance = NSAppearance(named: .darkAqua)
         autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
 
         title.font = NSFont.boldSystemFont(ofSize: 22)

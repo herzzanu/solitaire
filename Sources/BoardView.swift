@@ -50,18 +50,16 @@ final class BoardView: NSView {
         wantsLayer = true
         layerContentsRedrawPolicy = .never
 
-        if #available(macOS 10.14, *) {
-            let glow = CAGradientLayer()
-            glow.type = .radial
-            glow.colors = [NSColor(calibratedRed: 0.10, green: 0.56, blue: 0.26, alpha: 1).cgColor,
-                           BoardView.feltColor.cgColor]
-            glow.startPoint = CGPoint(x: 0.5, y: 0.45)
-            glow.endPoint = CGPoint(x: 1.15, y: 1.25)
-            glow.zPosition = -10
-            glow.actions = ["bounds": NSNull(), "position": NSNull()]
-            root.addSublayer(glow)
-            glowLayer = glow
-        }
+        let glow = CAGradientLayer()
+        glow.type = .radial
+        glow.colors = [NSColor(calibratedRed: 0.10, green: 0.56, blue: 0.26, alpha: 1).cgColor,
+                       BoardView.feltColor.cgColor]
+        glow.startPoint = CGPoint(x: 0.5, y: 0.45)
+        glow.endPoint = CGPoint(x: 1.15, y: 1.25)
+        glow.zPosition = -10
+        glow.actions = ["bounds": NSNull(), "position": NSNull()]
+        root.addSublayer(glow)
+        glowLayer = glow
 
         var slots: [Pile] = [.stock]
         slots += (0..<4).map { Pile.foundation($0) }
